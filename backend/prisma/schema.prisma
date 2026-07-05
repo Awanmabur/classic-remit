@@ -1,0 +1,181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String    @id @default(cuid())
+  role              String    @default("SENDER")
+  email             String    @unique
+  phone             String?
+  passwordHash      String
+  fullName          String
+  countryOfResidence String?
+  kycStatus         String    @default("UNVERIFIED")
+  isBlocked         Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  recipients        Recipient[]
+  transfers         Transfer[]      @relation("SenderTransfers")
+  agentProfile      Agent?
+  auditLogs         AuditLog[]
+  complianceReviews ComplianceFlag[] @relation("ReviewedBy")
+}
+
+model Recipient {
+  id           String   @id @default(cuid())
+  senderId     String
+  sender       User     @relation(fields: [senderId], references: [id])
+  fullName     String
+  phone        String
+  countryCode  String
+  city         String
+  relationship String?
+  createdAt    DateTime @default(now())
+
+  transfers    Transfer[]
+}
+
+model Country {
+  code        String   @id
+  name        String
+  currency    String
+  isSendSide  Boolean  @default(false)
+  isReceiveSide Boolean @default(false)
+  active      Boolean  @default(true)
+}
+
+model ExchangeRate {
+  id            String   @id @default(cuid())
+  fromCurrency  String
+  toCurrency    String
+  rate          Float
+  marginPercent Float    @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([fromCurrency, toCurrency])
+}
+
+model FeeConfig {
+  id              String   @id @default(cuid())
+  receiveCountry  String
+  fixedFee        Float
+  percentFee      Float
+  minAmount       Float
+  maxAmount       Float
+  active          Boolean  @default(true)
+  updatedAt       DateTime @updatedAt
+
+  @@unique([receiveCountry])
+}
+
+model Agent {
+  id            String      @id @default(cuid())
+  userId        String      @unique
+  user          User        @relation(fields: [userId], references: [id])
+  branchName    String
+  country       String
+  city          String
+  hours         String?
+  status        String      @default("PENDING")
+  floatBalance  Float       @default(0)
+  commissionFixed   Float   @default(0)
+  commissionPercent Float   @default(0)
+  createdAt     DateTime    @default(now())
+
+  transfers     Transfer[]
+}
+
+model Transfer {
+  id                  String         @id @default(cuid())
+  reference           String         @unique
+  senderId            String
+  sender              User           @relation("SenderTransfers", fields: [senderId], references: [id])
+  recipientId         String
+  recipient           Recipient      @relation(fields: [recipientId], references: [id])
+
+  sendAmount          Float
+  sendCurrency        String
+  receiveAmount       Float
+  receiveCurrency     String
+  rate                Float
+  fixedFee            Float
+  percentFee          Float
+  totalFee            Float
+  totalToPay           Float
+
+  purpose             String?
+  agentId             String?
+  agent               Agent?         @relation(fields: [agentId], references: [id])
+
+  status              String         @default("AWAITING_PAYMENT")
+  pickupCode          String?
+  pickupCodeExpiresAt DateTime?
+  pickupAttempts      Int            @default(0)
+
+  pesapalOrderTrackingId String?
+  pesapalMerchantRef     String?
+  pesapalStatus          String?
+
+  onHoldReason        String?
+
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  paidAt               DateTime?
+  paidOutAt             DateTime?
+
+  paymentEvents       PaymentEvent[]
+  smsLogs             SmsLog[]
+  auditLogs           AuditLog[]
+  complianceFlags     ComplianceFlag[]
+}
+
+model PaymentEvent {
+  id          String   @id @default(cuid())
+  transferId  String
+  transfer    Transfer @relation(fields: [transferId], references: [id])
+  type        String
+  status      String
+  rawPayload  String?
+  createdAt   DateTime @default(now())
+}
+
+model SmsLog {
+  id          String   @id @default(cuid())
+  transferId  String?
+  transfer    Transfer? @relation(fields: [transferId], references: [id])
+  phone       String
+  message     String
+  provider    String
+  status      String
+  createdAt   DateTime @default(now())
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id])
+  transferId String?
+  transfer   Transfer? @relation(fields: [transferId], references: [id])
+  action     String
+  details    String?
+  createdAt  DateTime @default(now())
+}
+
+model ComplianceFlag {
+  id           String    @id @default(cuid())
+  transferId   String
+  transfer     Transfer  @relation(fields: [transferId], references: [id])
+  reason       String
+  status       String    @default("PENDING")
+  reviewedById String?
+  reviewedBy   User?     @relation("ReviewedBy", fields: [reviewedById], references: [id])
+  notes        String?
+  createdAt    DateTime  @default(now())
+  resolvedAt   DateTime?
+}
